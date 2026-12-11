@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, ClipboardCheck, LayoutDashboard, LogOut, MessageSquareAudio, Ticket } from 'lucide-react';
+import { Bell, ClipboardCheck, LayoutDashboard, LogOut, Mic, Ticket } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -16,7 +16,7 @@ interface NotificationItem {
 
 const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/feedback', label: 'Feedback', icon: MessageSquareAudio },
+  { href: '/feedback', label: 'Feedback', icon: Mic },
   { href: '/tickets', label: 'Tickets', icon: Ticket },
   { href: '/audits', label: 'Audits', icon: ClipboardCheck },
 ];
