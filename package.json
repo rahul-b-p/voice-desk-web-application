@@ -1,0 +1,22 @@
+{
+  "name": "voice-desk-web-application",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VoiceDesk: Multi-tenant voice feedback, AI analysis, ticketing & audit platform",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run start:dev",
+    "build:api": "npm --workspace=apps/api run build",
+    "lint:api": "npm --workspace=apps/api run lint",
+    "test:api": "npm --workspace=apps/api run test",
+    "migration:run": "npm --workspace=apps/api run migration:run",
+    "migration:revert": "npm --workspace=apps/api run migration:revert",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3"
+  }
+}
