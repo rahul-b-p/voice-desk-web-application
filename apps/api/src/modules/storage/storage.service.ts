@@ -26,8 +26,8 @@ export class StorageService implements OnModuleInit {
       endpoint: this.endpoint,
       forcePathStyle: true,
       credentials: {
-        accessKeyId: this.configService.get<string>('S3_ACCESS_KEY', 'minioadmin'),
-        secretAccessKey: this.configService.get<string>('S3_SECRET_KEY', 'minioadmin'),
+        accessKeyId: this.configService.get<string>('S3_ACCESS_KEY', ''),
+        secretAccessKey: this.configService.get<string>('S3_SECRET_KEY', ''),
       },
     });
   }
