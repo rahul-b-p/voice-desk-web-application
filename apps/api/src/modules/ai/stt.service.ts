@@ -29,7 +29,7 @@ export class SttService {
     }
 
     const formData = new FormData();
-    const blob = new Blob([audioBuffer], { type: 'audio/wav' });
+    const blob = new Blob([new Uint8Array(audioBuffer)], { type: 'audio/wav' });
     formData.append('file', blob, filename);
     formData.append('model', 'whisper-1');
 

@@ -1,14 +1,14 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ChecklistTemplate } from '../../checklists/entities/checklist-template.entity';
-import { NotificationEventType } from '../../notifications/entities/notification.entity';
-import { NotificationsService } from '../../notifications/notifications.service';
-import { TicketSeverity } from '../../tickets/entities/ticket.entity';
-import { AutoTicketService } from '../../tickets/services/auto-ticket.service';
-import { ListAuditsQueryDto, SubmitAuditDto } from '../dto/audit.dto';
-import { Audit } from '../entities/audit.entity';
-import { AuditScoringService } from './audit-scoring.service';
+import { ChecklistTemplate } from '../checklists/entities/checklist-template.entity';
+import { NotificationEventType } from '../notifications/entities/notification.entity';
+import { NotificationsService } from '../notifications/notifications.service';
+import { TicketSeverity } from '../tickets/entities/ticket.entity';
+import { AutoTicketService } from '../tickets/services/auto-ticket.service';
+import { ListAuditsQueryDto, SubmitAuditDto } from './dto/audit.dto';
+import { Audit } from './entities/audit.entity';
+import { AuditScoringService } from './services/audit-scoring.service';
 
 @Injectable()
 export class AuditsService {
