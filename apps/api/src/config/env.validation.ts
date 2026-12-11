@@ -10,10 +10,12 @@ export const envValidationSchema = Joi.object({
   DB_USER: Joi.string().required(),
   DB_PASSWORD: Joi.string().required(),
   DB_NAME: Joi.string().required(),
+  DB_SSL: Joi.boolean().default(false),
 
   REDIS_HOST: Joi.string().default('localhost'),
   REDIS_PORT: Joi.number().port().default(6379),
   REDIS_PASSWORD: Joi.string().allow('').optional(),
+  REDIS_TLS: Joi.boolean().default(false),
 
   S3_ENDPOINT: Joi.string().default('http://localhost:9000'),
   S3_REGION: Joi.string().default('us-east-1'),

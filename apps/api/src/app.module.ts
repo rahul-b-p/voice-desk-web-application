@@ -50,6 +50,7 @@ import { UsersModule } from './modules/users/users.module';
           host: config.get<string>('REDIS_HOST', 'localhost'),
           port: config.get<number>('REDIS_PORT', 6379),
           password: config.get<string>('REDIS_PASSWORD') || undefined,
+          tls: config.get<boolean>('REDIS_TLS', false) ? {} : undefined,
         },
       }),
     }),
