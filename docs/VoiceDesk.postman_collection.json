@@ -1,0 +1,71 @@
+{
+  "info": {
+    "name": "VoiceDesk API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Multi-tenant voice feedback, AI analysis, ticketing & audit platform"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "token", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Auth - Login",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tenantSlug\": \"acme-support\",\n  \"email\": \"admin@acme.test\",\n  \"password\": \"DemoPass123!\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Feedback - Submit Text",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/feedback",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "type", "value": "CUSTOMER_COMPLAINT", "type": "text" },
+            { "key": "text", "value": "Checkout timed out when paying by card.", "type": "text" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Tickets - List",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/tickets?page=1&limit=20"
+      }
+    },
+    {
+      "name": "Checklists - List Active",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/checklists"
+      }
+    },
+    {
+      "name": "Analytics - Summary",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/analytics/summary"
+      }
+    },
+    {
+      "name": "Notifications - List",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/notifications"
+      }
+    }
+  ]
+}
