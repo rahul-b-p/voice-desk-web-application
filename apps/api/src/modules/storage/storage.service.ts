@@ -25,6 +25,8 @@ export class StorageService implements OnModuleInit {
       region: this.configService.get<string>('S3_REGION', 'us-east-1'),
       endpoint: this.endpoint,
       forcePathStyle: true,
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
       credentials: {
         accessKeyId: this.configService.get<string>('S3_ACCESS_KEY', ''),
         secretAccessKey: this.configService.get<string>('S3_SECRET_KEY', ''),
