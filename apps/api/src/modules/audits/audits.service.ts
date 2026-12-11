@@ -99,6 +99,36 @@ export class AuditsService {
     };
   }
 
+  async exportCsv(tenantId: string, query: ListAuditsQueryDto): Promise<string> {
+    const qb = this.auditsRepo
+      .createQueryBuilder('audit')
+      .leftJoinAndSelect('audit.template', 'template')
+      .leftJoinAndSelect('audit.auditor', 'auditor')
+      .where('audit.tenant_id = :tenantId', { tenantId });
+
+    if (query.templateId) {
+      qb.andWhere('audit.template_id = :templateId', { templateId: query.templateId });
+    }
+
+    const items = await qb.orderBy('audit.submitted_at', 'DESC').take(5000).getMany();
+    const headers = ['id', 'templateName', 'templateVersion', 'auditorEmail', 'score', 'submittedAt'];
+
+    const rows = items.map((a) =>
+      [
+        a.id,
+        a.template?.name ?? '',
+        a.template?.version ?? '',
+        a.auditor?.email ?? '',
+        a.score,
+        a.submittedAt.toISOString(),
+      ]
+        .map((cell) => this.escapeCsvCell(String(cell)))
+        .join(','),
+    );
+
+    return [headers.join(','), ...rows].join('\n');
+  }
+
   async findById(tenantId: string, auditId: string): Promise<Audit> {
     const audit = await this.auditsRepo.findOne({
       where: { id: auditId, tenantId },
@@ -108,5 +138,12 @@ export class AuditsService {
       throw new NotFoundException('Audit not found');
     }
     return audit;
+  }
+
+  private escapeCsvCell(value: string): string {
+    if (/[",\n\r]/.test(value)) {
+      return `"${value.replace(/"/g, '""')}"`;
+    }
+    return value;
   }
 }

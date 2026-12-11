@@ -3,12 +3,13 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/entities/user.entity';
@@ -35,6 +36,17 @@ export class AuditsController {
   list(@CurrentUser() user: AuthUser, @Query() query: ListAuditsQueryDto) {
     if (!user.tenantId) throw new ForbiddenException('Tenant context required');
     return this.auditsService.list(user.tenantId, query);
+  }
+
+  @Get('export/csv')
+  @Roles(UserRole.TENANT_ADMIN, UserRole.MANAGER, UserRole.AUDITOR)
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="audits.csv"')
+  @ApiProduces('text/csv')
+  @ApiOperation({ summary: 'Export audit results as CSV' })
+  exportCsv(@CurrentUser() user: AuthUser, @Query() query: ListAuditsQueryDto) {
+    if (!user.tenantId) throw new ForbiddenException('Tenant context required');
+    return this.auditsService.exportCsv(user.tenantId, query);
   }
 
   @Get(':id')
