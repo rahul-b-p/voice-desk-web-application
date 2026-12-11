@@ -58,7 +58,7 @@ export class NotificationsService {
     }
 
     const [items, total] = await qb
-      .orderBy('n.created_at', 'DESC')
+      .orderBy('n.createdAt', 'DESC')
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();

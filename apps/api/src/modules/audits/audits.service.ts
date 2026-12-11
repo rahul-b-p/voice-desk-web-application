@@ -83,7 +83,7 @@ export class AuditsService {
     }
 
     const [items, total] = await qb
-      .orderBy('audit.submitted_at', 'DESC')
+      .orderBy('audit.submittedAt', 'DESC')
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();
@@ -110,7 +110,7 @@ export class AuditsService {
       qb.andWhere('audit.template_id = :templateId', { templateId: query.templateId });
     }
 
-    const items = await qb.orderBy('audit.submitted_at', 'DESC').take(5000).getMany();
+    const items = await qb.orderBy('audit.submittedAt', 'DESC').take(5000).getMany();
     const headers = ['id', 'templateName', 'templateVersion', 'auditorEmail', 'score', 'submittedAt'];
 
     const rows = items.map((a) =>
