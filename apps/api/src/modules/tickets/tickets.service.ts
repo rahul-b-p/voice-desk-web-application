@@ -9,8 +9,8 @@ import { TicketActivity, TicketActivityAction } from './entities/ticket-activity
 import { Ticket, TicketStatus } from './entities/ticket.entity';
 
 const SORT_COLUMN_MAP: Record<ListTicketsQueryDto['sortBy'], string> = {
-  createdAt: 'ticket.created_at',
-  dueAt: 'ticket.due_at',
+  createdAt: 'ticket.createdAt',
+  dueAt: 'ticket.dueAt',
   severity: 'ticket.severity',
   status: 'ticket.status',
 };
@@ -27,7 +27,7 @@ export class TicketsService {
 
   async list(tenantId: string, query: ListTicketsQueryDto) {
     const qb = this.buildFilteredQuery(tenantId, query);
-    const sortColumn = SORT_COLUMN_MAP[query.sortBy] ?? 'ticket.created_at';
+    const sortColumn = SORT_COLUMN_MAP[query.sortBy] ?? 'ticket.createdAt';
 
     const [items, total] = await qb
       .orderBy(sortColumn, query.sortOrder)
@@ -53,7 +53,7 @@ export class TicketsService {
 
   async exportCsv(tenantId: string, query: ListTicketsQueryDto): Promise<string> {
     const qb = this.buildFilteredQuery(tenantId, query);
-    const sortColumn = SORT_COLUMN_MAP[query.sortBy] ?? 'ticket.created_at';
+    const sortColumn = SORT_COLUMN_MAP[query.sortBy] ?? 'ticket.createdAt';
     const items = await qb.orderBy(sortColumn, query.sortOrder).take(5000).getMany();
 
     const headers = [

@@ -76,7 +76,7 @@ export class FeedbackService {
     }
 
     const [items, total] = await qb
-      .orderBy('feedback.created_at', 'DESC')
+      .orderBy('feedback.createdAt', 'DESC')
       .skip((query.page - 1) * query.limit)
       .take(query.limit)
       .getManyAndCount();
@@ -109,7 +109,7 @@ export class FeedbackService {
       .innerJoinAndSelect('job.feedback', 'feedback')
       .where('feedback.tenant_id = :tenantId', { tenantId })
       .andWhere('job.status = :status', { status: ProcessingJobStatus.FAILED })
-      .orderBy('job.updated_at', 'DESC')
+      .orderBy('job.updatedAt', 'DESC')
       .getMany();
   }
 

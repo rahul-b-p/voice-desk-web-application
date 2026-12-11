@@ -20,6 +20,7 @@ export class UsersService {
       where: { tenantId },
       order: { createdAt: 'DESC' },
     });
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     return users.map(({ passwordHash: _p, inviteTokenHash: _i, ...safe }) => safe);
   }
 
