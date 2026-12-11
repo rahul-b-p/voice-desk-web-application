@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { User } from '../users/entities/user.entity';
 import { ListTicketsQueryDto } from './dto/ticket.dto';
-import { TicketActivity } from './entities/ticket-activity.entity';
-import { Ticket } from './entities/ticket.entity';
+import { TicketActivity, TicketActivityAction } from './entities/ticket-activity.entity';
+import { Ticket, TicketStatus } from './entities/ticket.entity';
 
 const SORT_COLUMN_MAP: Record<ListTicketsQueryDto['sortBy'], string> = {
   createdAt: 'ticket.created_at',
@@ -15,8 +16,10 @@ const SORT_COLUMN_MAP: Record<ListTicketsQueryDto['sortBy'], string> = {
 @Injectable()
 export class TicketsService {
   constructor(
+    private readonly dataSource: DataSource,
     @InjectRepository(Ticket) private readonly ticketsRepo: Repository<Ticket>,
     @InjectRepository(TicketActivity) private readonly activityRepo: Repository<TicketActivity>,
+    @InjectRepository(User) private readonly usersRepo: Repository<User>,
   ) {}
 
   async list(tenantId: string, query: ListTicketsQueryDto) {
@@ -90,5 +93,98 @@ export class TicketsService {
       where: { ticketId: ticket.id },
       order: { createdAt: 'ASC' },
     });
+  }
+
+  async assign(
+    tenantId: string,
+    ticketId: string,
+    actorId: string,
+    assigneeId: string | null,
+  ): Promise<Ticket> {
+    if (assigneeId) {
+      const assignee = await this.usersRepo.findOne({ where: { id: assigneeId, tenantId } });
+      if (!assignee) {
+        throw new BadRequestException('Assignee does not belong to this tenant');
+      }
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const ticket = await manager.findOne(Ticket, { where: { id: ticketId, tenantId } });
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      const previousAssigneeId = ticket.assigneeId;
+      ticket.assigneeId = assigneeId;
+      const saved = await manager.save(ticket);
+
+      const activity = manager.create(TicketActivity, {
+        ticketId: saved.id,
+        actorId,
+        action: TicketActivityAction.ASSIGNED,
+        meta: { previousAssigneeId, assigneeId },
+      });
+      await manager.save(activity);
+
+      return saved;
+    });
+  }
+
+  async updateStatus(
+    tenantId: string,
+    ticketId: string,
+    actorId: string,
+    nextStatus: TicketStatus,
+  ): Promise<Ticket> {
+    return this.dataSource.transaction(async (manager) => {
+      const ticket = await manager.findOne(Ticket, { where: { id: ticketId, tenantId } });
+      if (!ticket) {
+        throw new NotFoundException('Ticket not found');
+      }
+
+      const previousStatus = ticket.status;
+      if (previousStatus === nextStatus) {
+        return ticket;
+      }
+
+      ticket.status = nextStatus;
+      if (nextStatus === TicketStatus.RESOLVED || nextStatus === TicketStatus.CLOSED) {
+        ticket.resolvedAt = ticket.resolvedAt ?? new Date();
+      } else {
+        ticket.resolvedAt = null;
+      }
+
+      const saved = await manager.save(ticket);
+
+      const activity = manager.create(TicketActivity, {
+        ticketId: saved.id,
+        actorId,
+        action: TicketActivityAction.STATUS_CHANGED,
+        meta: { previousStatus, nextStatus },
+      });
+      await manager.save(activity);
+
+      return saved;
+    });
+  }
+
+  async addComment(
+    tenantId: string,
+    ticketId: string,
+    actorId: string,
+    comment: string,
+  ): Promise<TicketActivity> {
+    const ticket = await this.ticketsRepo.findOne({ where: { id: ticketId, tenantId } });
+    if (!ticket) {
+      throw new NotFoundException('Ticket not found');
+    }
+
+    const activity = this.activityRepo.create({
+      ticketId: ticket.id,
+      actorId,
+      action: TicketActivityAction.COMMENTED,
+      meta: { comment: comment.trim() },
+    });
+    return this.activityRepo.save(activity);
   }
 }
