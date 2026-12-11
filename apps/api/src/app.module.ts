@@ -15,6 +15,7 @@ import { AiModule } from './modules/ai/ai.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { FeedbackModule } from './modules/feedback/feedback.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
@@ -58,6 +59,7 @@ import { UsersModule } from './modules/users/users.module';
     DatabaseModule,
     StorageModule,
     AiModule,
+    NotificationsModule,
     HealthModule,
     AuthModule,
     TenantsModule,

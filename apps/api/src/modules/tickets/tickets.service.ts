@@ -1,6 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { NotificationEventType } from '../notifications/entities/notification.entity';
+import { NotificationsService } from '../notifications/notifications.service';
 import { User } from '../users/entities/user.entity';
 import { ListTicketsQueryDto } from './dto/ticket.dto';
 import { TicketActivity, TicketActivityAction } from './entities/ticket-activity.entity';
@@ -20,6 +22,7 @@ export class TicketsService {
     @InjectRepository(Ticket) private readonly ticketsRepo: Repository<Ticket>,
     @InjectRepository(TicketActivity) private readonly activityRepo: Repository<TicketActivity>,
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   async list(tenantId: string, query: ListTicketsQueryDto) {
@@ -122,7 +125,7 @@ export class TicketsService {
       }
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const ticket = await manager.findOne(Ticket, { where: { id: ticketId, tenantId } });
       if (!ticket) {
         throw new NotFoundException('Ticket not found');
@@ -130,18 +133,31 @@ export class TicketsService {
 
       const previousAssigneeId = ticket.assigneeId;
       ticket.assigneeId = assigneeId;
-      const saved = await manager.save(ticket);
+      const updated = await manager.save(ticket);
 
       const activity = manager.create(TicketActivity, {
-        ticketId: saved.id,
+        ticketId: updated.id,
         actorId,
         action: TicketActivityAction.ASSIGNED,
         meta: { previousAssigneeId, assigneeId },
       });
       await manager.save(activity);
 
-      return saved;
+      return updated;
     });
+
+    await this.notificationsService?.notify({
+      tenantId,
+      userId: assigneeId,
+      type: NotificationEventType.TICKET_ASSIGNED,
+      payload: {
+        ticketId: saved.id,
+        title: saved.title,
+        assigneeId,
+      },
+    });
+
+    return saved;
   }
 
   async updateStatus(
@@ -150,15 +166,15 @@ export class TicketsService {
     actorId: string,
     nextStatus: TicketStatus,
   ): Promise<Ticket> {
-    return this.dataSource.transaction(async (manager) => {
+    const { saved, previousStatus, changed } = await this.dataSource.transaction(async (manager) => {
       const ticket = await manager.findOne(Ticket, { where: { id: ticketId, tenantId } });
       if (!ticket) {
         throw new NotFoundException('Ticket not found');
       }
 
-      const previousStatus = ticket.status;
-      if (previousStatus === nextStatus) {
-        return ticket;
+      const prev = ticket.status;
+      if (prev === nextStatus) {
+        return { saved: ticket, previousStatus: prev, changed: false };
       }
 
       ticket.status = nextStatus;
@@ -168,18 +184,33 @@ export class TicketsService {
         ticket.resolvedAt = null;
       }
 
-      const saved = await manager.save(ticket);
+      const updated = await manager.save(ticket);
 
       const activity = manager.create(TicketActivity, {
-        ticketId: saved.id,
+        ticketId: updated.id,
         actorId,
         action: TicketActivityAction.STATUS_CHANGED,
-        meta: { previousStatus, nextStatus },
+        meta: { previousStatus: prev, nextStatus },
       });
       await manager.save(activity);
 
-      return saved;
+      return { saved: updated, previousStatus: prev, changed: true };
     });
+
+    if (changed) {
+      await this.notificationsService?.notify({
+        tenantId,
+        type: NotificationEventType.TICKET_STATUS_CHANGED,
+        payload: {
+          ticketId: saved.id,
+          title: saved.title,
+          previousStatus,
+          nextStatus,
+        },
+      });
+    }
+
+    return saved;
   }
 
   async addComment(
