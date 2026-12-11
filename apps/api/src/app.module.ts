@@ -11,10 +11,12 @@ import { RequestIdMiddleware, REQUEST_ID_HEADER } from './common/middleware/requ
 import { envValidationSchema } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
+import { AiModule } from './modules/ai/ai.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { FeedbackModule } from './modules/feedback/feedback.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -54,11 +56,13 @@ import { UsersModule } from './modules/users/users.module';
     ]),
     DatabaseModule,
     StorageModule,
+    AiModule,
     HealthModule,
     AuthModule,
     TenantsModule,
     UsersModule,
     FeedbackModule,
+    TicketsModule,
   ],
   providers: [
     {
