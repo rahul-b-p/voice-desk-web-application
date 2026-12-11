@@ -1,10 +1,12 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
 import { Repository } from 'typeorm';
 import { LlmAnalyzerService } from '../../ai/llm-analyzer.service';
 import { SttService } from '../../ai/stt.service';
+import { NotificationEventType } from '../../notifications/entities/notification.entity';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { StorageService } from '../../storage/storage.service';
 import { AutoTicketService } from '../../tickets/services/auto-ticket.service';
 import { Feedback, FeedbackStatus } from '../entities/feedback.entity';
@@ -22,6 +24,7 @@ export class FeedbackProcessor extends WorkerHost {
     private readonly sttService: SttService,
     private readonly llmAnalyzer: LlmAnalyzerService,
     private readonly autoTicketService: AutoTicketService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {
     super();
   }
@@ -39,7 +42,12 @@ export class FeedbackProcessor extends WorkerHost {
       let inputForAnalysis = feedback.text ?? '';
 
       if (feedback.audioUrl && !feedback.transcript) {
-        await this.updateStatus(feedback, processingJob, FeedbackStatus.TRANSCRIBING, ProcessingJobStatus.TRANSCRIBING);
+        await this.updateStatus(
+          feedback,
+          processingJob,
+          FeedbackStatus.TRANSCRIBING,
+          ProcessingJobStatus.TRANSCRIBING,
+        );
         const key = this.storageService.extractKeyFromUrl(feedback.audioUrl);
         const audioBuffer = await this.storageService.getObjectBuffer(key);
         const transcript = await this.sttService.transcribe(audioBuffer, `${feedback.id}.wav`);
@@ -50,7 +58,12 @@ export class FeedbackProcessor extends WorkerHost {
         inputForAnalysis = feedback.transcript;
       }
 
-      await this.updateStatus(feedback, processingJob, FeedbackStatus.ANALYZING, ProcessingJobStatus.ANALYZING);
+      await this.updateStatus(
+        feedback,
+        processingJob,
+        FeedbackStatus.ANALYZING,
+        ProcessingJobStatus.ANALYZING,
+      );
 
       const analysis = await this.llmAnalyzer.analyze(inputForAnalysis);
       feedback.summary = analysis.summary;
@@ -69,6 +82,18 @@ export class FeedbackProcessor extends WorkerHost {
         processingJob.error = null;
         await this.jobsRepo.save(processingJob);
       }
+
+      await this.notificationsService?.notify({
+        tenantId: feedback.tenantId,
+        userId: feedback.submitterId,
+        type: NotificationEventType.FEEDBACK_PROCESSED,
+        payload: {
+          feedbackId: feedback.id,
+          ticketId: ticket.id,
+          sentiment: feedback.sentiment,
+          urgency: feedback.urgency,
+        },
+      });
 
       this.logger.log(`Processed feedback ${feedback.id} -> ticket ${ticket.id}`);
       return { ticketId: ticket.id };
@@ -91,7 +116,9 @@ export class FeedbackProcessor extends WorkerHost {
         await this.feedbackRepo.save(feedback);
       }
 
-      this.logger.error(`Feedback job ${feedbackId} failed (attempt ${job.attemptsMade + 1}): ${message}`);
+      this.logger.error(
+        `Feedback job ${feedbackId} failed (attempt ${job.attemptsMade + 1}): ${message}`,
+      );
       throw err;
     }
   }

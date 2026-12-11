@@ -1,8 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { LlmAnalysisResult } from '../../ai/ai.types';
 import { Category } from '../../categories/entities/category.entity';
 import { Feedback } from '../../feedback/entities/feedback.entity';
+import { NotificationEventType } from '../../notifications/entities/notification.entity';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { ExternalAlertsService } from '../../notifications/services/external-alerts.service';
 import { Tenant } from '../../tenants/entities/tenant.entity';
 import { TicketActivity, TicketActivityAction } from '../entities/ticket-activity.entity';
 import { Ticket, TicketSeverity, TicketSourceType, TicketStatus } from '../entities/ticket.entity';
@@ -13,13 +16,15 @@ export class AutoTicketService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly slaService: SlaService,
+    @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly externalAlerts?: ExternalAlertsService,
   ) {}
 
   async createFromFeedback(
     feedback: Feedback,
     analysis: LlmAnalysisResult,
   ): Promise<{ ticket: Ticket; category: Category }> {
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const tenant = await manager.findOne(Tenant, { where: { id: feedback.tenantId } });
 
       let category = await manager.findOne(Category, {
@@ -73,6 +78,21 @@ export class AutoTicketService {
 
       return { ticket: savedTicket, category };
     });
+
+    await this.notificationsService?.notify({
+      tenantId: result.ticket.tenantId,
+      userId: result.ticket.assigneeId,
+      type: NotificationEventType.TICKET_CREATED,
+      payload: {
+        ticketId: result.ticket.id,
+        title: result.ticket.title,
+        severity: result.ticket.severity,
+        sourceType: result.ticket.sourceType,
+      },
+    });
+    await this.externalAlerts?.sendHighSeverityTicketAlert(result.ticket);
+
+    return result;
   }
 
   async createFromFailedAudit(params: {
@@ -83,7 +103,7 @@ export class AutoTicketService {
     notes?: string;
     severity?: TicketSeverity;
   }): Promise<Ticket> {
-    return this.dataSource.transaction(async (manager) => {
+    const savedTicket = await this.dataSource.transaction(async (manager) => {
       const tenant = await manager.findOne(Tenant, { where: { id: params.tenantId } });
       const severity = params.severity ?? TicketSeverity.HIGH;
       const dueAt = this.slaService.calculateDueDate(severity, tenant?.settingsJson);
@@ -93,15 +113,17 @@ export class AutoTicketService {
         sourceType: TicketSourceType.AUDIT,
         sourceId: params.auditId,
         title: `Audit Non-Compliance: ${params.itemLabel}`.slice(0, 240),
-        description: params.notes?.trim() || `Failed checklist item "${params.itemLabel}" requires corrective action.`,
+        description:
+          params.notes?.trim() ||
+          `Failed checklist item "${params.itemLabel}" requires corrective action.`,
         severity,
         status: TicketStatus.OPEN,
         dueAt,
       });
-      const savedTicket = await manager.save(ticket);
+      const created = await manager.save(ticket);
 
       const activity = manager.create(TicketActivity, {
-        ticketId: savedTicket.id,
+        ticketId: created.id,
         actorId: params.auditorId,
         action: TicketActivityAction.CREATED,
         meta: {
@@ -112,7 +134,21 @@ export class AutoTicketService {
       });
       await manager.save(activity);
 
-      return savedTicket;
+      return created;
     });
+
+    await this.notificationsService?.notify({
+      tenantId: savedTicket.tenantId,
+      type: NotificationEventType.TICKET_CREATED,
+      payload: {
+        ticketId: savedTicket.id,
+        title: savedTicket.title,
+        severity: savedTicket.severity,
+        sourceType: savedTicket.sourceType,
+      },
+    });
+    await this.externalAlerts?.sendHighSeverityTicketAlert(savedTicket);
+
+    return savedTicket;
   }
 }
