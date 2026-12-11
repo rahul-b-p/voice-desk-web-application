@@ -12,8 +12,11 @@ import { envValidationSchema } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { AiModule } from './modules/ai/ai.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { AuditsModule } from './modules/audits/audits.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CategoriesModule } from './modules/categories/categories.module';
+import { ChecklistsModule } from './modules/checklists/checklists.module';
 import { FeedbackModule } from './modules/feedback/feedback.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { StorageModule } from './modules/storage/storage.module';
@@ -60,6 +63,7 @@ import { UsersModule } from './modules/users/users.module';
     StorageModule,
     AiModule,
     NotificationsModule,
+    AnalyticsModule,
     HealthModule,
     AuthModule,
     TenantsModule,
@@ -67,6 +71,8 @@ import { UsersModule } from './modules/users/users.module';
     CategoriesModule,
     FeedbackModule,
     TicketsModule,
+    ChecklistsModule,
+    AuditsModule,
   ],
   providers: [
     {
