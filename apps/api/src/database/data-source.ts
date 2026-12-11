@@ -13,6 +13,7 @@ export const dataSourceOptions: DataSourceOptions = {
   synchronize: false,
   migrationsRun: false,
   logging: process.env.NODE_ENV === 'development' ? ['error', 'warn', 'migration'] : ['error'],
+  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
 };
 
 const AppDataSource = new DataSource(dataSourceOptions);

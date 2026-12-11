@@ -14,6 +14,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
         username: config.getOrThrow<string>('DB_USER'),
         password: config.getOrThrow<string>('DB_PASSWORD'),
         database: config.getOrThrow<string>('DB_NAME'),
+        ssl: config.get<boolean>('DB_SSL', false) ? { rejectUnauthorized: false } : false,
         autoLoadEntities: true,
         synchronize: false,
         migrationsRun: false,
