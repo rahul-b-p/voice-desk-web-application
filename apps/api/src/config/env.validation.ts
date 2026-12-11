@@ -22,6 +22,12 @@ export const envValidationSchema = Joi.object({
   S3_BUCKET: Joi.string().default('voicedesk-audio'),
   S3_USE_SSL: Joi.boolean().default(false),
 
+  STT_PROVIDER: Joi.string().valid('mock', 'whisper', 'deepgram').default('mock'),
+  LLM_PROVIDER: Joi.string().valid('mock', 'openai').default('mock'),
+  LLM_MODEL: Joi.string().default('gpt-4o-mini'),
+  OPENAI_API_KEY: Joi.string().allow('').optional(),
+  DEEPGRAM_API_KEY: Joi.string().allow('').optional(),
+
   JWT_ACCESS_SECRET: Joi.string().min(16).required(),
   JWT_ACCESS_EXPIRES_IN: Joi.string().default('15m'),
   JWT_REFRESH_SECRET: Joi.string().min(16).required(),
