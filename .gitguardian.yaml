@@ -1,0 +1,10 @@
+version: 2
+
+secret:
+  ignored-paths:
+    - ".env.example"
+    - "apps/api/src/database/database.module.ts"
+    - "apps/api/src/database/seed.ts"
+    - "**/*.spec.ts"
+    - "**/*.e2e-spec.ts"
+    - "docs/**"
