@@ -23,33 +23,9 @@ export class TicketsService {
   ) {}
 
   async list(tenantId: string, query: ListTicketsQueryDto) {
-    const qb = this.ticketsRepo
-      .createQueryBuilder('ticket')
-      .leftJoinAndSelect('ticket.category', 'category')
-      .leftJoinAndSelect('ticket.assignee', 'assignee')
-      .where('ticket.tenant_id = :tenantId', { tenantId });
-
-    if (query.status) {
-      qb.andWhere('ticket.status = :status', { status: query.status });
-    }
-    if (query.severity) {
-      qb.andWhere('ticket.severity = :severity', { severity: query.severity });
-    }
-    if (query.sourceType) {
-      qb.andWhere('ticket.source_type = :sourceType', { sourceType: query.sourceType });
-    }
-    if (query.categoryId) {
-      qb.andWhere('ticket.category_id = :categoryId', { categoryId: query.categoryId });
-    }
-    if (query.assigneeId) {
-      qb.andWhere('ticket.assignee_id = :assigneeId', { assigneeId: query.assigneeId });
-    }
-    if (query.search?.trim()) {
-      const term = `%${query.search.trim()}%`;
-      qb.andWhere('(ticket.title ILIKE :term OR ticket.description ILIKE :term)', { term });
-    }
-
+    const qb = this.buildFilteredQuery(tenantId, query);
     const sortColumn = SORT_COLUMN_MAP[query.sortBy] ?? 'ticket.created_at';
+
     const [items, total] = await qb
       .orderBy(sortColumn, query.sortOrder)
       .skip((query.page - 1) * query.limit)
@@ -70,6 +46,44 @@ export class TicketsService {
         totalPages: Math.ceil(total / query.limit),
       },
     };
+  }
+
+  async exportCsv(tenantId: string, query: ListTicketsQueryDto): Promise<string> {
+    const qb = this.buildFilteredQuery(tenantId, query);
+    const sortColumn = SORT_COLUMN_MAP[query.sortBy] ?? 'ticket.created_at';
+    const items = await qb.orderBy(sortColumn, query.sortOrder).take(5000).getMany();
+
+    const headers = [
+      'id',
+      'title',
+      'severity',
+      'status',
+      'sourceType',
+      'category',
+      'assigneeEmail',
+      'dueAt',
+      'resolvedAt',
+      'createdAt',
+    ];
+
+    const rows = items.map((t) =>
+      [
+        t.id,
+        t.title,
+        t.severity,
+        t.status,
+        t.sourceType,
+        t.category?.name ?? '',
+        t.assignee?.email ?? '',
+        t.dueAt ? t.dueAt.toISOString() : '',
+        t.resolvedAt ? t.resolvedAt.toISOString() : '',
+        t.createdAt.toISOString(),
+      ]
+        .map((cell) => this.escapeCsvCell(String(cell)))
+        .join(','),
+    );
+
+    return [headers.join(','), ...rows].join('\n');
   }
 
   async findById(tenantId: string, ticketId: string): Promise<Ticket> {
@@ -186,5 +200,42 @@ export class TicketsService {
       meta: { comment: comment.trim() },
     });
     return this.activityRepo.save(activity);
+  }
+
+  private buildFilteredQuery(tenantId: string, query: ListTicketsQueryDto) {
+    const qb = this.ticketsRepo
+      .createQueryBuilder('ticket')
+      .leftJoinAndSelect('ticket.category', 'category')
+      .leftJoinAndSelect('ticket.assignee', 'assignee')
+      .where('ticket.tenant_id = :tenantId', { tenantId });
+
+    if (query.status) {
+      qb.andWhere('ticket.status = :status', { status: query.status });
+    }
+    if (query.severity) {
+      qb.andWhere('ticket.severity = :severity', { severity: query.severity });
+    }
+    if (query.sourceType) {
+      qb.andWhere('ticket.source_type = :sourceType', { sourceType: query.sourceType });
+    }
+    if (query.categoryId) {
+      qb.andWhere('ticket.category_id = :categoryId', { categoryId: query.categoryId });
+    }
+    if (query.assigneeId) {
+      qb.andWhere('ticket.assignee_id = :assigneeId', { assigneeId: query.assigneeId });
+    }
+    if (query.search?.trim()) {
+      const term = `%${query.search.trim()}%`;
+      qb.andWhere('(ticket.title ILIKE :term OR ticket.description ILIKE :term)', { term });
+    }
+
+    return qb;
+  }
+
+  private escapeCsvCell(value: string): string {
+    if (/[",\n\r]/.test(value)) {
+      return `"${value.replace(/"/g, '""')}"`;
+    }
+    return value;
   }
 }

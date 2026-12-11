@@ -3,13 +3,14 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserRole } from '../users/entities/user.entity';
@@ -33,6 +34,17 @@ export class TicketsController {
   list(@CurrentUser() user: AuthUser, @Query() query: ListTicketsQueryDto) {
     if (!user.tenantId) throw new ForbiddenException('Tenant context required');
     return this.ticketsService.list(user.tenantId, query);
+  }
+
+  @Get('export/csv')
+  @Roles(UserRole.TENANT_ADMIN, UserRole.MANAGER, UserRole.AUDITOR)
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="tickets.csv"')
+  @ApiProduces('text/csv')
+  @ApiOperation({ summary: 'Export filtered tickets as CSV' })
+  exportCsv(@CurrentUser() user: AuthUser, @Query() query: ListTicketsQueryDto) {
+    if (!user.tenantId) throw new ForbiddenException('Tenant context required');
+    return this.ticketsService.exportCsv(user.tenantId, query);
   }
 
   @Get(':id')
