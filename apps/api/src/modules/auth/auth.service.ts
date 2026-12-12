@@ -10,6 +10,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
 import { createHash, randomUUID } from 'crypto';
 import { DataSource, Repository } from 'typeorm';
+import {
+  ChecklistFieldType,
+  ChecklistTemplate,
+} from '../checklists/entities/checklist-template.entity';
 import { Tenant, TenantPlan } from '../tenants/entities/tenant.entity';
 import { User, UserRole, UserStatus } from '../users/entities/user.entity';
 import { LoginDto, RegisterDto } from './dto/auth.dto';
@@ -71,6 +75,44 @@ export class AuthService {
         status: UserStatus.ACTIVE,
       });
       await manager.save(createdUser);
+
+      const defaultTemplate = manager.create(ChecklistTemplate, {
+        tenantId: createdTenant.id,
+        templateGroupId: randomUUID(),
+        name: 'Customer Support Quality Audit',
+        version: 1,
+        isActive: true,
+        schemaJson: [
+          {
+            id: 'greeting_used',
+            label: 'Did the agent greet the customer politely?',
+            type: ChecklistFieldType.YES_NO,
+            required: true,
+            expectedBoolean: true,
+          },
+          {
+            id: 'issue_resolved',
+            label: 'Was the core issue resolved or escalated with an SLA?',
+            type: ChecklistFieldType.YES_NO,
+            required: true,
+            expectedBoolean: true,
+          },
+          {
+            id: 'call_quality_rating',
+            label: 'Overall call handling quality (1-5)',
+            type: ChecklistFieldType.RATING,
+            required: true,
+            minRatingPass: 3,
+          },
+          {
+            id: 'auditor_notes',
+            label: 'Auditor notes',
+            type: ChecklistFieldType.TEXT,
+            required: false,
+          },
+        ],
+      });
+      await manager.save(defaultTemplate);
 
       return { tenant: createdTenant, user: createdUser };
     });

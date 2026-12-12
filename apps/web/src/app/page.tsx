@@ -49,13 +49,15 @@ export default function DashboardPage() {
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [trends, setTrends] = useState<TrendsResponse['sentimentTrend']>([]);
   const [categoryStats, setCategoryStats] = useState<CategoriesResponse['complaintsByCategory']>([]);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setError(null);
+    setLoading(true);
     const params = new URLSearchParams();
-    if (from) params.set('from', new Date(from).toISOString());
-    if (to) params.set('to', new Date(to).toISOString());
+    if (from) params.set('from', `${from}T00:00:00.000Z`);
+    if (to) params.set('to', `${to}T23:59:59.999Z`);
     if (categoryId) params.set('categoryId', categoryId);
     const qs = params.toString() ? `?${params.toString()}` : '';
 
@@ -70,6 +72,8 @@ export default function DashboardPage() {
       setCategoryStats(catRes.complaintsByCategory);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load analytics');
+    } finally {
+      setLoading(false);
     }
   }, [from, to, categoryId]);
 
@@ -88,7 +92,9 @@ export default function DashboardPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-bold text-slate-900">Analytics Dashboard</h2>
+            <h2 className="text-2xl font-bold text-slate-900">
+              Analytics Dashboard {loading && <span className="text-xs font-normal text-slate-400">(Updating...)</span>}
+            </h2>
             <p className="text-sm text-slate-500">Real-time feedback sentiment, SLA resolution, and audit compliance</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
