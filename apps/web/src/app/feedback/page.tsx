@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { Mic, Square, Trash2 } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { apiFetch } from '@/lib/api';
 
@@ -16,13 +17,30 @@ interface FeedbackItem {
   createdAt: string;
 }
 
+function formatDuration(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60)
+    .toString()
+    .padStart(2, '0');
+  const secs = (totalSeconds % 60).toString().padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
 export default function FeedbackPage() {
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [type, setType] = useState('CUSTOMER_COMPLAINT');
   const [text, setText] = useState('');
   const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordedPreviewUrl, setRecordedPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const loadFeedback = useCallback(async () => {
     try {
@@ -37,8 +55,102 @@ export default function FeedbackPage() {
     loadFeedback();
   }, [loadFeedback]);
 
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      }
+      if (recordedPreviewUrl) {
+        URL.revokeObjectURL(recordedPreviewUrl);
+      }
+    };
+  }, [recordedPreviewUrl]);
+
+  const clearAudio = () => {
+    if (recordedPreviewUrl) {
+      URL.revokeObjectURL(recordedPreviewUrl);
+      setRecordedPreviewUrl(null);
+    }
+    setAudioFile(null);
+    setRecordingSeconds(0);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const startRecording = async () => {
+    setError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setError('Microphone recording is not supported in this browser.');
+      return;
+    }
+
+    try {
+      clearAudio();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      const preferredType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : 'audio/webm';
+      const recorder = MediaRecorder.isTypeSupported(preferredType)
+        ? new MediaRecorder(stream, { mimeType: preferredType })
+        : new MediaRecorder(stream);
+
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        stream.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+        const file = new File([blob], `voice-recording-${Date.now()}.${ext}`, { type: mimeType });
+
+        setAudioFile(file);
+        setRecordedPreviewUrl(URL.createObjectURL(blob));
+        setRecording(false);
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setRecordingSeconds(0);
+      timerRef.current = setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? `Microphone access failed: ${err.message}`
+          : 'Microphone permission was denied.',
+      );
+    }
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  };
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (recording) {
+      setError('Stop the active recording before submitting.');
+      return;
+    }
     setError(null);
     setSubmitting(true);
 
@@ -54,7 +166,7 @@ export default function FeedbackPage() {
       });
 
       setText('');
-      setAudioFile(null);
+      clearAudio();
       await loadFeedback();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Submission failed');
@@ -68,7 +180,9 @@ export default function FeedbackPage() {
       <div className="space-y-6">
         <div>
           <h2 className="text-2xl font-bold text-slate-900">Feedback Ingestion</h2>
-          <p className="text-sm text-slate-500">Submit text or audio feedback for transcription, LLM analysis, and auto-ticketing.</p>
+          <p className="text-sm text-slate-500">
+            Record voice feedback, upload an audio file, or submit text for transcription, LLM analysis, and auto-ticketing.
+          </p>
         </div>
 
         <form onSubmit={onSubmit} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
@@ -88,17 +202,80 @@ export default function FeedbackPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700">Audio File (mp3, wav, m4a, webm)</label>
+              <label className="block text-sm font-medium text-slate-700">
+                Audio File (mp3, wav, m4a, webm)
+              </label>
               <input
+                ref={fileInputRef}
                 type="file"
                 accept="audio/*,video/webm"
-                onChange={(e) => setAudioFile(e.target.files?.[0] ?? null)}
+                disabled={recording}
+                onChange={(e) => {
+                  if (recordedPreviewUrl) {
+                    URL.revokeObjectURL(recordedPreviewUrl);
+                    setRecordedPreviewUrl(null);
+                  }
+                  setAudioFile(e.target.files?.[0] ?? null);
+                }}
                 className="mt-1 w-full text-sm text-slate-600"
               />
             </div>
           </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              {!recording ? (
+                <button
+                  type="button"
+                  onClick={startRecording}
+                  className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 text-sm font-medium"
+                >
+                  <Mic className="w-4 h-4" />
+                  Record Audio
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={stopRecording}
+                  className="inline-flex items-center gap-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-sm font-medium"
+                >
+                  <Square className="w-4 h-4" />
+                  Stop Recording
+                </button>
+              )}
+
+              {recording && (
+                <span className="inline-flex items-center gap-2 text-sm font-medium text-rose-600">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
+                  Recording {formatDuration(recordingSeconds)}
+                </span>
+              )}
+
+              {!recording && audioFile && !recordedPreviewUrl && (
+                <span className="text-xs text-slate-600">Selected: {audioFile.name}</span>
+              )}
+            </div>
+
+            {recordedPreviewUrl && (
+              <div className="flex items-center gap-2">
+                <audio controls src={recordedPreviewUrl} className="h-9" />
+                <button
+                  type="button"
+                  onClick={clearAudio}
+                  title="Clear recording"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 text-xs font-medium"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+
           <div>
-            <label className="block text-sm font-medium text-slate-700">Text Feedback (optional if uploading audio)</label>
+            <label className="block text-sm font-medium text-slate-700">
+              Text Feedback (optional if recording or uploading audio)
+            </label>
             <textarea
               rows={3}
               value={text}
@@ -109,7 +286,7 @@ export default function FeedbackPage() {
           </div>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || recording}
             className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50"
           >
             {submitting ? 'Submitting...' : 'Submit Feedback'}

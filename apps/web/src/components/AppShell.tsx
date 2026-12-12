@@ -24,6 +24,7 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [authChecked, setAuthChecked] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>('');
@@ -35,6 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     setUserEmail(session.user.email);
+    setAuthChecked(true);
 
     apiFetch<{ unreadCount: number }>('/notifications?limit=5')
       .then((res) => setUnreadCount(res.unreadCount))
@@ -78,13 +80,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.replace('/login');
   };
 
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="text-sm text-slate-500">Checking session...</div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex bg-slate-50">
       <aside className="w-60 bg-slate-900 text-slate-100 flex flex-col justify-between p-4">
         <div>
           <div className="px-2 py-3 mb-6">
             <h1 className="text-xl font-bold tracking-tight text-white">VoiceDesk</h1>
-            <p className="text-xs text-slate-400 truncate mt-1">{userEmail || 'Loading...'}</p>
+            <p className="text-xs text-slate-400 truncate mt-1">{userEmail}</p>
           </div>
           <nav className="space-y-1">
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
