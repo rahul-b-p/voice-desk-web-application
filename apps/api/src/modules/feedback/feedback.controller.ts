@@ -3,6 +3,8 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -19,14 +21,19 @@ import { UserRole } from '../users/entities/user.entity';
 import { CreateFeedbackDto, ListFeedbackQueryDto } from './dto/feedback.dto';
 import { FeedbackService } from './feedback.service';
 import { MAX_AUDIO_SIZE_BYTES } from './services/audio-processor.service';
+import { FeedbackQueueService } from './services/feedback-queue.service';
 
 @ApiTags('feedback')
 @ApiBearerAuth()
 @Controller('feedback')
 export class FeedbackController {
-  constructor(private readonly feedbackService: FeedbackService) {}
+  constructor(
+    private readonly feedbackService: FeedbackService,
+    private readonly queueService: FeedbackQueueService,
+  ) {}
 
   @Post()
+  @HttpCode(HttpStatus.ACCEPTED)
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Submit text or audio feedback and enqueue AI processing' })
   @UseInterceptors(
@@ -42,6 +49,14 @@ export class FeedbackController {
   ) {
     if (!user.tenantId) throw new ForbiddenException('Tenant context required');
     return this.feedbackService.submit(user.tenantId, user.userId, dto, audioFile);
+  }
+
+  @Get('queue-health')
+  @Roles(UserRole.TENANT_ADMIN, UserRole.MANAGER)
+  @ApiOperation({ summary: 'Get BullMQ feedback queue depth and status' })
+  async queueHealth() {
+    const counts = await this.queueService.getQueueStats();
+    return { status: 'ok', queue: 'feedback-processing', counts };
   }
 
   @Get()

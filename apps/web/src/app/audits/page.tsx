@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { apiFetch } from '@/lib/api';
@@ -31,6 +32,10 @@ export default function AuditsPage() {
   const [audits, setAudits] = useState<AuditRecord[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [values, setValues] = useState<Record<string, unknown>>({});
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newQuestion, setNewQuestion] = useState('');
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,10 +56,54 @@ export default function AuditsPage() {
   }, [selectedTemplateId]);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
 
   const activeTemplate = templates.find((t) => t.id === selectedTemplateId);
+
+  const createTemplate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim() || !newQuestion.trim()) {
+      setError('Enter both a template name and at least one audit question.');
+      return;
+    }
+    setError(null);
+    setCreatingTemplate(true);
+    try {
+      const created = await apiFetch<ChecklistTemplate>('/checklists', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newName.trim(),
+          schemaJson: [
+            {
+              id: 'item_1',
+              label: newQuestion.trim(),
+              type: 'yes_no',
+              required: true,
+              expectedBoolean: true,
+            },
+            {
+              id: 'rating_1',
+              label: 'Overall Quality Rating (1-5)',
+              type: 'rating',
+              required: true,
+              minRatingPass: 3,
+            },
+          ],
+        }),
+      });
+      setNewName('');
+      setNewQuestion('');
+      setShowBuilder(false);
+      setSelectedTemplateId(created.id);
+      setMessage(`Created checklist template "${created.name}".`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create checklist template');
+    } finally {
+      setCreatingTemplate(false);
+    }
+  };
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -65,7 +114,7 @@ export default function AuditsPage() {
     try {
       const answers = activeTemplate.schemaJson.map((f) => ({
         fieldId: f.id,
-        value: values[f.id] ?? (f.type === 'yes_no' ? false : ''),
+        value: values[f.id] ?? (f.type === 'yes_no' ? true : ''),
       }));
 
       const res = await apiFetch<{
@@ -100,40 +149,95 @@ export default function AuditsPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-2xl font-bold text-slate-900">Checklists & Audits</h2>
-            <p className="text-sm text-slate-500">Run versioned compliance audits and automatically generate corrective tickets.</p>
+            <p className="text-sm text-slate-500">
+              Run versioned compliance audits and automatically generate corrective tickets.
+            </p>
           </div>
-          <button
-            onClick={downloadCsv}
-            className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-sm font-medium"
-          >
-            Export CSV
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBuilder((v) => !v)}
+              className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-sm font-medium"
+            >
+              <Plus className="w-4 h-4" />
+              New Template
+            </button>
+            <button
+              type="button"
+              onClick={downloadCsv}
+              className="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-sm font-medium"
+            >
+              Export CSV
+            </button>
+          </div>
         </div>
 
         {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</div>}
         {message && <div className="p-3 rounded-lg bg-emerald-50 text-emerald-700 text-sm">{message}</div>}
 
+        {showBuilder && (
+          <form onSubmit={createTemplate} className="bg-white p-5 rounded-xl border border-indigo-200 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900">Create Checklist Template</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input
+                type="text"
+                required
+                placeholder="Template name (e.g. Support Call QA)"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Primary Yes/No compliance question"
+                value={newQuestion}
+                onChange={(e) => setNewQuestion(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={creatingTemplate}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 rounded-lg text-sm font-medium disabled:opacity-50"
+              >
+                {creatingTemplate ? 'Creating...' : 'Save Template'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBuilder(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm text-slate-600"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Checklist Template</label>
-            <select
-              value={selectedTemplateId}
-              onChange={(e) => {
-                setSelectedTemplateId(e.target.value);
-                setValues({});
-              }}
-              className="mt-1 w-full max-w-md rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} (v{t.version})
-                </option>
-              ))}
-            </select>
-          </div>
+          {templates.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700">Checklist Template</label>
+              <select
+                value={selectedTemplateId}
+                onChange={(e) => {
+                  setSelectedTemplateId(e.target.value);
+                  setValues({});
+                }}
+                className="mt-1 w-full max-w-md rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} (v{t.version})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {activeTemplate ? (
             <form onSubmit={onSubmit} className="space-y-4">
@@ -182,7 +286,19 @@ export default function AuditsPage() {
               </button>
             </form>
           ) : (
-            <p className="text-sm text-slate-500">No active checklist templates found for this tenant.</p>
+            <div className="py-4 text-center space-y-3">
+              <p className="text-sm text-slate-500">
+                No active checklist templates found for this tenant.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowBuilder(true)}
+                className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium"
+              >
+                <Plus className="w-4 h-4" />
+                Create First Checklist Template
+              </button>
+            </div>
           )}
         </div>
 

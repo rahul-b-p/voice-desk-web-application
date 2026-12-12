@@ -29,13 +29,30 @@ export class FeedbackProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<ProcessFeedbackJobPayload>): Promise<{ ticketId: string }> {
-    const { feedbackId, tenantId, processingJobId } = job.data;
+  async process(job: Job<ProcessFeedbackJobPayload>): Promise<{ ticketId: string } | { skipped: true }> {
+    return this.processPayload(
+      job.data,
+      job.attemptsMade + 1,
+      job.opts.attempts ?? 3,
+    );
+  }
+
+  async processPayload(
+    payload: ProcessFeedbackJobPayload,
+    attempt = 1,
+    maxAttempts = 3,
+  ): Promise<{ ticketId: string } | { skipped: true }> {
+    const { feedbackId, tenantId, processingJobId } = payload;
     const processingJob = await this.jobsRepo.findOne({ where: { id: processingJobId } });
     const feedback = await this.feedbackRepo.findOne({ where: { id: feedbackId, tenantId } });
 
     if (!feedback) {
       throw new Error(`Feedback ${feedbackId} not found for tenant ${tenantId}`);
+    }
+
+    // Idempotency guard: skip if already picked up or completed by another worker/fallback
+    if (feedback.status !== FeedbackStatus.QUEUED) {
+      return { skipped: true };
     }
 
     try {
@@ -78,7 +95,7 @@ export class FeedbackProcessor extends WorkerHost {
 
       if (processingJob) {
         processingJob.status = ProcessingJobStatus.COMPLETED;
-        processingJob.attempts = job.attemptsMade + 1;
+        processingJob.attempts = attempt;
         processingJob.error = null;
         await this.jobsRepo.save(processingJob);
       }
@@ -99,11 +116,10 @@ export class FeedbackProcessor extends WorkerHost {
       return { ticketId: ticket.id };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const maxAttempts = job.opts.attempts ?? 3;
-      const isFinalAttempt = job.attemptsMade + 1 >= maxAttempts;
+      const isFinalAttempt = attempt >= maxAttempts;
 
       if (processingJob) {
-        processingJob.attempts = job.attemptsMade + 1;
+        processingJob.attempts = attempt;
         processingJob.error = message;
         if (isFinalAttempt) {
           processingJob.status = ProcessingJobStatus.FAILED;
@@ -117,7 +133,7 @@ export class FeedbackProcessor extends WorkerHost {
       }
 
       this.logger.error(
-        `Feedback job ${feedbackId} failed (attempt ${job.attemptsMade + 1}): ${message}`,
+        `Feedback job ${feedbackId} failed (attempt ${attempt}): ${message}`,
       );
       throw err;
     }

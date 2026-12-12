@@ -1,6 +1,6 @@
 'use client';
 
-import { Mic, Square, Trash2 } from 'lucide-react';
+import { Mic, Pause, Play, RefreshCw, Square, Trash2, X } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { apiFetch } from '@/lib/api';
@@ -13,9 +13,13 @@ interface FeedbackItem {
   summary: string | null;
   sentiment: string | null;
   urgency: number | null;
+  keyPhrases?: string[] | null;
   status: string;
   createdAt: string;
 }
+
+const MAX_RECORDING_SECONDS = 300;
+const ACTIVE_STATUSES = new Set(['QUEUED', 'TRANSCRIBING', 'ANALYZING']);
 
 function formatDuration(totalSeconds: number): string {
   const mins = Math.floor(totalSeconds / 60)
@@ -27,18 +31,24 @@ function formatDuration(totalSeconds: number): string {
 
 export default function FeedbackPage() {
   const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
   const [type, setType] = useState('CUSTOMER_COMPLAINT');
   const [text, setText] = useState('');
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [recording, setRecording] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [audioLevel, setAudioLevel] = useState(0);
   const [recordedPreviewUrl, setRecordedPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<FeedbackItem | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -48,12 +58,37 @@ export default function FeedbackPage() {
       setItems(res.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load feedback');
+    } finally {
+      setLoadingList(false);
     }
   }, []);
 
   useEffect(() => {
-    loadFeedback();
+    void loadFeedback();
   }, [loadFeedback]);
+
+  // Smart polling while any feedback item is still processing
+  useEffect(() => {
+    const hasPending = items.some((item) => ACTIVE_STATUSES.has(item.status));
+    if (!hasPending) return;
+
+    const id = setInterval(() => {
+      void loadFeedback();
+    }, 3000);
+    return () => clearInterval(id);
+  }, [items, loadFeedback]);
+
+  const stopMeter = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => undefined);
+      audioCtxRef.current = null;
+    }
+    setAudioLevel(0);
+  };
 
   useEffect(() => {
     return () => {
@@ -61,6 +96,7 @@ export default function FeedbackPage() {
       if (mediaStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       }
+      stopMeter();
       if (recordedPreviewUrl) {
         URL.revokeObjectURL(recordedPreviewUrl);
       }
@@ -79,6 +115,12 @@ export default function FeedbackPage() {
     }
   };
 
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  }, []);
+
   const startRecording = async () => {
     setError(null);
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -91,18 +133,38 @@ export default function FeedbackPage() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
+      // Live audio level meter
+      try {
+        const ctx = new AudioContext();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        audioCtxRef.current = ctx;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const updateMeter = () => {
+          analyser.getByteFrequencyData(data);
+          const avg = data.reduce((a, b) => a + b, 0) / data.length;
+          setAudioLevel(Math.min(100, Math.round((avg / 128) * 100)));
+          rafRef.current = requestAnimationFrame(updateMeter);
+        };
+        rafRef.current = requestAnimationFrame(updateMeter);
+      } catch {
+        // AudioContext optional; recording still proceeds
+      }
+
       const preferredType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
-        : 'audio/webm';
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : 'audio/webm';
       const recorder = MediaRecorder.isTypeSupported(preferredType)
         ? new MediaRecorder(stream, { mimeType: preferredType })
         : new MediaRecorder(stream);
 
       chunksRef.current = [];
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
+        if (event.data.size > 0) chunksRef.current.push(event.data);
       };
 
       recorder.onstop = () => {
@@ -112,6 +174,7 @@ export default function FeedbackPage() {
         }
         stream.getTracks().forEach((track) => track.stop());
         mediaStreamRef.current = null;
+        stopMeter();
 
         const mimeType = recorder.mimeType || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: mimeType });
@@ -121,27 +184,54 @@ export default function FeedbackPage() {
         setAudioFile(file);
         setRecordedPreviewUrl(URL.createObjectURL(blob));
         setRecording(false);
+        setPaused(false);
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setRecording(true);
+      setPaused(false);
       setRecordingSeconds(0);
       timerRef.current = setInterval(() => {
-        setRecordingSeconds((s) => s + 1);
+        setRecordingSeconds((s) => {
+          if (s + 1 >= MAX_RECORDING_SECONDS) {
+            stopRecording();
+            return s + 1;
+          }
+          return s + 1;
+        });
       }, 1000);
     } catch (err) {
       setError(
         err instanceof Error
-          ? `Microphone access failed: ${err.message}`
+          ? `Microphone access failed: ${err.message}. Allow microphone permissions in your browser settings.`
           : 'Microphone permission was denied.',
       );
     }
   };
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
+  const togglePause = () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder) return;
+    if (recorder.state === 'recording') {
+      recorder.pause();
+      setPaused(true);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    } else if (recorder.state === 'paused') {
+      recorder.resume();
+      setPaused(false);
+      timerRef.current = setInterval(() => {
+        setRecordingSeconds((s) => {
+          if (s + 1 >= MAX_RECORDING_SECONDS) {
+            stopRecording();
+            return s + 1;
+          }
+          return s + 1;
+        });
+      }, 1000);
     }
   };
 
@@ -151,8 +241,27 @@ export default function FeedbackPage() {
       setError('Stop the active recording before submitting.');
       return;
     }
+    if (!text.trim() && !audioFile) {
+      setError('Provide feedback text or record/upload an audio file.');
+      return;
+    }
+
     setError(null);
     setSubmitting(true);
+
+    const optimisticId = `temp-${Date.now()}`;
+    const optimisticRow: FeedbackItem = {
+      id: optimisticId,
+      type,
+      text: text.trim() || null,
+      transcript: null,
+      summary: null,
+      sentiment: null,
+      urgency: null,
+      status: 'QUEUED',
+      createdAt: new Date().toISOString(),
+    };
+    setItems((prev) => [optimisticRow, ...prev]);
 
     try {
       const formData = new FormData();
@@ -169,9 +278,20 @@ export default function FeedbackPage() {
       clearAudio();
       await loadFeedback();
     } catch (err) {
+      setItems((prev) => prev.filter((item) => item.id !== optimisticId));
       setError(err instanceof Error ? err.message : 'Submission failed');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const retryItem = async (id: string) => {
+    setError(null);
+    try {
+      await apiFetch(`/feedback/${id}/retry`, { method: 'POST' });
+      await loadFeedback();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Retry failed');
     }
   };
 
@@ -222,52 +342,76 @@ export default function FeedbackPage() {
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              {!recording ? (
-                <button
-                  type="button"
-                  onClick={startRecording}
-                  className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 text-sm font-medium"
-                >
-                  <Mic className="w-4 h-4" />
-                  Record Audio
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={stopRecording}
-                  className="inline-flex items-center gap-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-sm font-medium"
-                >
-                  <Square className="w-4 h-4" />
-                  Stop Recording
-                </button>
-              )}
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {!recording ? (
+                  <button
+                    type="button"
+                    onClick={startRecording}
+                    className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 text-sm font-medium"
+                  >
+                    <Mic className="w-4 h-4" />
+                    Record Audio
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={togglePause}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 px-3 py-2 text-sm font-medium"
+                    >
+                      {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                      {paused ? 'Resume' : 'Pause'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopRecording}
+                      className="inline-flex items-center gap-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-sm font-medium"
+                    >
+                      <Square className="w-4 h-4" />
+                      Stop
+                    </button>
+                  </>
+                )}
 
-              {recording && (
-                <span className="inline-flex items-center gap-2 text-sm font-medium text-rose-600">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
-                  Recording {formatDuration(recordingSeconds)}
-                </span>
-              )}
+                {recording && (
+                  <span className="inline-flex items-center gap-2 text-sm font-medium text-rose-600 ml-1">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full bg-rose-600 ${paused ? '' : 'animate-pulse'}`}
+                    />
+                    {paused ? 'Paused' : 'Recording'} {formatDuration(recordingSeconds)} / 05:00
+                  </span>
+                )}
 
-              {!recording && audioFile && !recordedPreviewUrl && (
-                <span className="text-xs text-slate-600">Selected: {audioFile.name}</span>
+                {!recording && audioFile && (
+                  <span className="text-xs text-slate-600">
+                    {audioFile.name} ({Math.max(1, Math.round(audioFile.size / 1024))} KB)
+                  </span>
+                )}
+              </div>
+
+              {recordedPreviewUrl && (
+                <div className="flex items-center gap-2">
+                  <audio controls src={recordedPreviewUrl} className="h-9" />
+                  <button
+                    type="button"
+                    onClick={clearAudio}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 text-xs font-medium"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Discard
+                  </button>
+                </div>
               )}
             </div>
 
-            {recordedPreviewUrl && (
-              <div className="flex items-center gap-2">
-                <audio controls src={recordedPreviewUrl} className="h-9" />
-                <button
-                  type="button"
-                  onClick={clearAudio}
-                  title="Clear recording"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 text-xs font-medium"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Clear
-                </button>
+            {recording && (
+              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 transition-all duration-75"
+                  style={{ width: `${paused ? 0 : Math.max(4, audioLevel)}%` }}
+                />
               </div>
             )}
           </div>
@@ -302,27 +446,112 @@ export default function FeedbackPage() {
                 <th className="px-4 py-3">Sentiment</th>
                 <th className="px-4 py-3">Urgency</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td className="px-4 py-3 font-medium">{item.type}</td>
-                  <td className="px-4 py-3 max-w-md truncate">
-                    {item.summary || item.transcript || item.text || 'Audio upload'}
-                  </td>
-                  <td className="px-4 py-3">{item.sentiment || '-'}</td>
-                  <td className="px-4 py-3">{item.urgency ?? '-'}</td>
-                  <td className="px-4 py-3">
-                    <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
-                      {item.status}
-                    </span>
+              {loadingList ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                    Loading feedback...
                   </td>
                 </tr>
-              ))}
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                    No feedback submitted yet. Record or write your first item above.
+                  </td>
+                </tr>
+              ) : (
+                items.map((item) => (
+                  <tr
+                    key={item.id}
+                    onClick={() => setSelectedItem(item)}
+                    className="hover:bg-slate-50 cursor-pointer"
+                  >
+                    <td className="px-4 py-3 font-medium">{item.type}</td>
+                    <td className="px-4 py-3 max-w-md truncate">
+                      {item.summary || item.transcript || item.text || 'Audio upload'}
+                    </td>
+                    <td className="px-4 py-3">{item.sentiment || '-'}</td>
+                    <td className="px-4 py-3">{item.urgency ?? '-'}</td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                          item.status === 'PROCESSED'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : item.status === 'FAILED'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </td>
+                    <td
+                      className="px-4 py-3 text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {item.status === 'FAILED' && (
+                        <button
+                          type="button"
+                          onClick={() => retryItem(item.id)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Retry
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
+
+        {selectedItem && (
+          <div className="fixed inset-0 z-50 flex justify-end bg-black/30">
+            <div className="w-full max-w-md bg-white h-full p-6 overflow-y-auto shadow-xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <h3 className="text-lg font-semibold text-slate-900">Feedback Details</h3>
+                <button
+                  type="button"
+                  onClick={() => setSelectedItem(null)}
+                  className="p-1 rounded hover:bg-slate-100 text-slate-500"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="space-y-3 text-sm">
+                <div>
+                  <span className="text-xs font-semibold uppercase text-slate-400">Status</span>
+                  <p className="font-medium text-slate-900">{selectedItem.status}</p>
+                </div>
+                <div>
+                  <span className="text-xs font-semibold uppercase text-slate-400">Summary</span>
+                  <p className="text-slate-700">{selectedItem.summary || 'Pending analysis'}</p>
+                </div>
+                <div>
+                  <span className="text-xs font-semibold uppercase text-slate-400">Transcript / Input</span>
+                  <p className="text-slate-700 whitespace-pre-wrap">
+                    {selectedItem.transcript || selectedItem.text || 'Audio upload'}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <span className="text-xs font-semibold uppercase text-slate-400">Sentiment</span>
+                    <p className="text-slate-800">{selectedItem.sentiment || '-'}</p>
+                  </div>
+                  <div>
+                    <span className="text-xs font-semibold uppercase text-slate-400">Urgency</span>
+                    <p className="text-slate-800">{selectedItem.urgency ?? '-'}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );
