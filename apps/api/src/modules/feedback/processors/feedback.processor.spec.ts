@@ -85,7 +85,7 @@ describe('FeedbackProcessor', () => {
 
     const result = await processor.process(bullJob);
 
-    expect(result.ticketId).toBe('ticket-1');
+    expect(result).toEqual({ ticketId: 'ticket-1' });
     expect(sttService.transcribe).toHaveBeenCalled();
     expect(llmAnalyzer.analyze).toHaveBeenCalledWith('Billing page charged twice');
     expect(feedback.status).toBe(FeedbackStatus.PROCESSED);
