@@ -51,6 +51,8 @@ import { UsersModule } from './modules/users/users.module';
           port: config.get<number>('REDIS_PORT', 6379),
           password: config.get<string>('REDIS_PASSWORD') || undefined,
           tls: config.get<boolean>('REDIS_TLS', false) ? {} : undefined,
+          maxRetriesPerRequest: null,
+          enableReadyCheck: false,
         },
       }),
     }),

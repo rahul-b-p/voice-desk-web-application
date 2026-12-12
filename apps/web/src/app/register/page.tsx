@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { apiFetch, AuthSession, setSession } from '@/lib/api';
@@ -107,9 +106,9 @@ export default function RegisterPage() {
 
         <p className="mt-4 text-center text-sm text-slate-600">
           Already registered?{' '}
-          <Link href="/login" className="text-indigo-600 font-medium hover:underline">
+          <a href="/login" className="text-indigo-600 font-medium hover:underline">
             Sign in
-          </Link>
+          </a>
         </p>
       </div>
     </div>
