@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { apiFetch, AuthSession, setSession } from '@/lib/api';
@@ -84,9 +83,9 @@ export default function LoginPage() {
 
         <p className="mt-4 text-center text-sm text-slate-600">
           Need a workspace?{' '}
-          <Link href="/register" className="text-indigo-600 font-medium hover:underline">
+          <a href="/register" className="text-indigo-600 font-medium hover:underline">
             Create one
-          </Link>
+          </a>
         </p>
       </div>
     </div>
