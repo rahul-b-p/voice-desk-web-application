@@ -98,9 +98,10 @@ export default function AuditsPage() {
       setNewName('');
       setNewQuestion('');
       setShowBuilder(false);
+      setTemplates((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
       setSelectedTemplateId(created.id);
       setMessage(`Created checklist template "${created.name}".`);
-      await loadAll();
+      void loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create checklist template');
     } finally {
