@@ -438,10 +438,10 @@ export default function FeedbackPage() {
         </form>
 
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-          <table className="w-full table-fixed text-sm text-left">
+          <table className="w-full min-w-[780px] table-fixed text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
               <tr>
-                <th className="w-20 px-4 py-3">Type</th>
+                <th className="w-44 px-4 py-3">Type</th>
                 <th className="px-4 py-3">Summary / Input</th>
                 <th className="w-28 px-4 py-3">Sentiment</th>
                 <th className="w-24 px-4 py-3">Urgency</th>
@@ -469,7 +469,7 @@ export default function FeedbackPage() {
                     onClick={() => setSelectedItem(item)}
                     className="hover:bg-slate-50 cursor-pointer"
                   >
-                    <td className="px-4 py-3 font-medium">{item.type}</td>
+                    <td className="px-4 py-3 font-medium whitespace-nowrap">{item.type}</td>
                     <td className="px-4 py-3 truncate">
                       {item.summary || item.transcript || item.text || 'Audio upload'}
                     </td>
